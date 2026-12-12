@@ -63,8 +63,10 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
           .sizeChanged(size, environment: textEnvironment)
       }
       .modifier(TextSelectionBackground())
+      // Each overlay reads the fragment's resolved `Text.Layout` through a `GeometryReader`, which costs a full
+      // layout query on every update. A fragment without attachments or links has nothing for them to do.
       .modifier(AttachmentOverlay(attachments: content.attachments()))
-      .modifier(TextLinkInteraction())
+      .modifier(TextLinkInteraction(isEnabled: content.containsLinks))
   }
 }
 

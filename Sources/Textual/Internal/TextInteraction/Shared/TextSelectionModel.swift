@@ -1,4 +1,5 @@
 #if TEXTUAL_ENABLE_TEXT_SELECTION
+  import ConcurrencyExtras
   import SwiftUI
 
   // MARK: - Overview
@@ -37,6 +38,15 @@
     @ObservationIgnored
     private weak var coordinator: TextSelectionCoordinator?
 
+    @ObservationIgnored
+    private var layoutBoxes: [TextLayoutBox] = []
+
+    @ObservationIgnored
+    private var container: TextSelectionContainerID?
+
+    @ObservationIgnored
+    private var isLayoutBoxUpdateScheduled = false
+
     init(
       layoutCollection: any TextLayoutCollection = EmptyTextLayoutCollection(),
       coordinator: TextSelectionCoordinator? = nil
@@ -67,6 +77,18 @@
       )
     }
 
+    func setLayoutBoxes(_ layoutBoxes: [TextLayoutBox], in container: TextSelectionContainerID) {
+      guard layoutBoxes != self.layoutBoxes || container != self.container else {
+        return
+      }
+      self.layoutBoxes = layoutBoxes
+      self.container = container
+      for box in layoutBoxes {
+        box.addObserver(self)
+      }
+      setLayoutCollection(LiveTextLayoutCollection(boxes: layoutBoxes, container: container))
+    }
+
     func setCoordinator(_ coordinator: TextSelectionCoordinator?) {
       if self.coordinator === coordinator {
         return
@@ -82,6 +104,28 @@
 
     func layoutIndex(of layout: Text.Layout) -> Int? {
       layoutCollection.index(of: layout)
+    }
+  }
+
+  extension TextSelectionModel: TextLayoutBoxObserver {
+    @MainActor
+    func layoutBoxDidChange() {
+      // Several fragments usually draw in the same pass; rebuild once for all of them.
+      guard !isLayoutBoxUpdateScheduled else {
+        return
+      }
+      isLayoutBoxUpdateScheduled = true
+      let model = UncheckedSendable(self)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          model.value.isLayoutBoxUpdateScheduled = false
+          if let container = model.value.container {
+            model.value.setLayoutCollection(
+              LiveTextLayoutCollection(boxes: model.value.layoutBoxes, container: container)
+            )
+          }
+        }
+      }
     }
   }
 

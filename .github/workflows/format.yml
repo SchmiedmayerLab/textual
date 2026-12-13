@@ -4,24 +4,30 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - '*'
+  workflow_dispatch:
 
 concurrency:
   group: format-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   swift_format:
     name: swift-format
-    runs-on: macos-26
-    permissions:
-      contents: write
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
-      - name: Select Xcode 26.5
-        run: sudo xcode-select -s /Applications/Xcode_26.5.app
-      - name: Format
-        run: make format
-      - uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: Run swift-format
-          branch: main
+      - name: Select Xcode 27.2
+        run: sudo xcode-select -s /Applications/Xcode_27.2.app
+      - name: Check formatting
+        run: |
+          make format
+          if ! git diff --exit-code; then
+            echo "::error::Some files are not formatted. Run 'make format' and commit the result."
+            exit 1
+          fi

@@ -274,10 +274,15 @@
   extension UIMenuElement {
     /// Whether this element opens the system's writing assistant.
     fileprivate var isAssistantEntry: Bool {
-      guard #available(iOS 18.2, *), let command = self as? UICommand else {
+      #if os(visionOS)
+        // visionOS has no `showWritingTools(_:)`, so there is no entry to recognize.
         return false
-      }
-      return command.action == #selector(UIResponder.showWritingTools(_:))
+      #else
+        guard #available(iOS 18.2, *), let command = self as? UICommand else {
+          return false
+        }
+        return command.action == #selector(UIResponder.showWritingTools(_:))
+      #endif
     }
   }
 

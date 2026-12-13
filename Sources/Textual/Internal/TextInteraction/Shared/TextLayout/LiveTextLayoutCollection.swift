@@ -1,47 +1,44 @@
 #if TEXTUAL_ENABLE_TEXT_SELECTION
   import SwiftUI
 
+  /// The layouts of the text fragments below a selection container, read from their ``TextLayoutBox``es.
+  ///
+  /// It reads the boxes the first time it is used, so it holds what the fragments drew by then.
   final class LiveTextLayoutCollection: TextLayoutCollection {
-    private(set) lazy var layouts: [any TextLayout] = makeLayouts()
+    private(set) lazy var layouts: [any TextLayout] = entries.map {
+      LiveTextLayout(base: $0.layout, origin: $0.origin)
+    }
 
-    private let base: Text.LayoutKey.Value
-    private let geometry: GeometryProxy
+    private lazy var entries: [(layout: Text.Layout, origin: CGPoint)] = boxes.compactMap { box in
+      guard let entry = box.layout, entry.layout.isTextFragment else {
+        return nil
+      }
+      return entry
+    }
 
-    init(base: Text.LayoutKey.Value, geometry: GeometryProxy) {
-      self.base = base
-      self.geometry = geometry
+    private let boxes: [TextLayoutBox]
+
+    init(boxes: [TextLayoutBox]) {
+      self.boxes = boxes
     }
 
     func isEqual(to other: any TextLayoutCollection) -> Bool {
       guard let other = other as? LiveTextLayoutCollection else {
         return false
       }
-      // Lazy containers measure their content in passes that have no width yet; the layouts published from such a
-      // pass have no lines, and only the size tells them apart from the ones of the pass that follows.
-      return base == other.base && geometry.size == other.geometry.size
+      return entries.count == other.entries.count
+        && zip(entries, other.entries).allSatisfy { $0.layout == $1.layout && $0.origin == $1.origin }
     }
 
     func needsPositionReconciliation(with other: any TextLayoutCollection) -> Bool {
       // Same layouts with different origins do not need position reconciliation
-      base.map(\.layout) != (other as? LiveTextLayoutCollection)?.base.map(\.layout)
+      entries.map(\.layout) != (other as? LiveTextLayoutCollection)?.entries.map(\.layout)
     }
 
     func index(of layout: Text.Layout) -> Int? {
       layouts.firstIndex { textLayout in
         (textLayout as? LiveTextLayout)?.base == layout
       }
-    }
-
-    private func makeLayouts() -> [any TextLayout] {
-      base
-        // We are only interested in text fragments
-        .filter(\.layout.isTextFragment)
-        .map { anchoredLayout in
-          LiveTextLayout(
-            anchoredLayout: anchoredLayout,
-            geometry: geometry
-          )
-        }
     }
   }
 
@@ -59,16 +56,6 @@
 
     private lazy var contents = base.materializeContents()
     private lazy var joinedAttributedString = contents.attributedStrings.joined()
-
-    convenience init(
-      anchoredLayout: Text.LayoutKey.AnchoredLayout,
-      geometry: GeometryProxy
-    ) {
-      self.init(
-        base: anchoredLayout.layout,
-        origin: geometry[anchoredLayout.origin]
-      )
-    }
 
     init(base: Text.Layout, origin: CGPoint) {
       self.base = base

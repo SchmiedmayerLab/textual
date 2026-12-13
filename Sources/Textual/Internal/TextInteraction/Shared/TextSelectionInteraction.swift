@@ -5,8 +5,8 @@ import SwiftUI
 // `TextSelectionInteraction` manages the text selection model lifecycle for multiple `Text` fragments.
 //
 // Selection is opt-in through the `textSelection` environment value. When enabled, the modifier
-// observes text layout changes via `overlayTextLayoutCollection` and creates or updates a
-// `TextSelectionModel`. The model is then passed to the platform-specific implementation
+// collects the fragments' `TextLayoutBox`es and hands them to a `TextSelectionModel`, which builds its
+// layout collection from them. The model is then passed to the platform-specific implementation
 // (`PlatformTextSelectionInteraction`), which presents the appropriate selection UI for macOS
 // or iOS. This separation keeps model management in shared code while platform interactions
 // remain independent.
@@ -17,19 +17,18 @@ struct TextSelectionInteraction: ViewModifier {
     @Environment(TextSelectionCoordinator.self) private var coordinator: TextSelectionCoordinator?
 
     @State private var model = TextSelectionModel()
-    @State private var contentSize = CGSize.zero
   #endif
 
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_TEXT_SELECTION
       if textSelection.allowsSelection {
         content
-          .onGeometryChange(for: CGSize.self, of: \.size) { contentSize = $0 }
-          .overlayTextLayoutCollection(size: contentSize) { layoutCollection in
+          .coordinateSpace(.textSelectionContainer)
+          .overlayPreferenceValue(TextLayoutBoxKey.self) { boxes in
             Color.clear
-              .onChange(of: AnyTextLayoutCollection(layoutCollection), initial: true) {
+              .onChange(of: boxes, initial: true) {
                 model.setCoordinator(coordinator)
-                model.setLayoutCollection(layoutCollection)
+                model.setLayoutBoxes(boxes)
               }
           }
           .modifier(PlatformTextSelectionInteraction(model: model))

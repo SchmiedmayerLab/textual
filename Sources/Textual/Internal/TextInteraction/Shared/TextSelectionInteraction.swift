@@ -6,37 +6,44 @@ import SwiftUI
 //
 // Selection is opt-in through the `textSelection` environment value. When enabled, the modifier
 // collects the fragments' `TextLayoutBox`es and hands them to a `TextSelectionModel`, which builds its
-// layout collection from them. Each fragment belongs to the nearest interaction above it: an
-// interaction inside another one keeps its fragments from the outer one. The model is then passed to
-// the platform-specific implementation (`PlatformTextSelectionInteraction`), which presents the
-// appropriate selection UI for macOS or iOS. This separation keeps model management in shared code
-// while platform interactions remain independent.
+// layout collection from them, placing each fragment by its origin in this interaction's container. An
+// isolated interaction, such as a scrollable code block's, keeps its fragments to itself. The model is
+// then passed to the platform-specific implementation (`PlatformTextSelectionInteraction`), which
+// presents the appropriate selection UI for macOS or iOS. This separation keeps model management in
+// shared code while platform interactions remain independent.
 
 struct TextSelectionInteraction: ViewModifier {
   #if TEXTUAL_ENABLE_TEXT_SELECTION
     @Environment(\.textSelection) private var textSelection
-    @Environment(\.isInsideTextSelectionInteraction) private var isNested
+    @Environment(\.textSelectionContainers) private var enclosingContainers
     @Environment(TextSelectionCoordinator.self) private var coordinator: TextSelectionCoordinator?
 
     @State private var model = TextSelectionModel()
+    @State private var container = TextSelectionContainerID()
   #endif
+
+  private let isIsolated: Bool
+
+  /// Creates the interaction. An isolated one keeps its fragments from the interactions around it.
+  init(isolated: Bool = false) {
+    self.isIsolated = isolated
+  }
 
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_TEXT_SELECTION
       if textSelection.allowsSelection {
         content
-          .environment(\.isInsideTextSelectionInteraction, true)
-          .coordinateSpace(.textSelectionContainer)
+          .environment(\.textSelectionContainers, (isIsolated ? [] : enclosingContainers) + [container])
+          .coordinateSpace(.named(container))
           .overlayPreferenceValue(TextLayoutBoxKey.self) { boxes in
             Color.clear
               .onChange(of: boxes, initial: true) {
                 model.setCoordinator(coordinator)
-                model.setLayoutBoxes(boxes)
+                model.setLayoutBoxes(boxes, in: container)
               }
           }
-          // An interaction inside another keeps its fragments: their origins are measured against it.
-          .transformPreference(TextLayoutBoxKey.self) { value in
-            if isNested {
+          .transformPreference(TextLayoutBoxKey.self) { [isIsolated] value in
+            if isIsolated {
               value = []
             }
           }
@@ -56,7 +63,5 @@ struct TextSelectionInteraction: ViewModifier {
     @available(watchOS, unavailable)
     @usableFromInline
     @Entry var textSelection: any TextSelectability.Type = DisabledTextSelectability.self
-
-    @Entry var isInsideTextSelectionInteraction = false
   }
 #endif

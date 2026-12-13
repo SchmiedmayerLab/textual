@@ -3,23 +3,34 @@
 
   // MARK: - Overview
   //
-  // `overlayTextLayoutCollection` adapts SwiftUI’s `Text.Layout` preference values into a
-  // `TextLayoutCollection` that the selection system can query.
-  //
-  // The collection includes each anchored layout plus the geometry needed to convert anchors into
-  // concrete origins. Platform interactions and selection rendering use the collection for hit
-  // testing, position mapping, and selection rectangle computation.
+  // `overlayTextLayoutCollection` overlays the `TextLayoutCollection` of the text fragments below a
+  // view, read from their `TextLayoutBox`es. The view acts as a selection container, so the fragments
+  // also record their origins in it. Tests use it to inspect the layouts the selection system works
+  // with.
 
   extension View {
-    /// Overlays the layouts of the text fragments below this view.
+    /// Overlays the layouts of the text fragments below this view, placed in it.
     ///
     /// The collection reads the fragments' boxes when it is first used, so it holds what they drew by then.
-    func overlayTextLayoutCollection(
-      @ViewBuilder content: @escaping (any TextLayoutCollection) -> some View
+    func overlayTextLayoutCollection<Overlay: View>(
+      @ViewBuilder content: @escaping (any TextLayoutCollection) -> Overlay
     ) -> some View {
-      coordinateSpace(.textSelectionContainer)
+      modifier(TextLayoutCollectionOverlay(overlay: content))
+    }
+  }
+
+  private struct TextLayoutCollectionOverlay<Overlay: View>: ViewModifier {
+    @Environment(\.textSelectionContainers) private var enclosingContainers
+    @State private var container = TextSelectionContainerID()
+
+    let overlay: (any TextLayoutCollection) -> Overlay
+
+    func body(content: Content) -> some View {
+      content
+        .environment(\.textSelectionContainers, enclosingContainers + [container])
+        .coordinateSpace(.named(container))
         .overlayPreferenceValue(TextLayoutBoxKey.self) { boxes in
-          content(LiveTextLayoutCollection(boxes: boxes))
+          overlay(LiveTextLayoutCollection(boxes: boxes, container: container))
         }
     }
   }

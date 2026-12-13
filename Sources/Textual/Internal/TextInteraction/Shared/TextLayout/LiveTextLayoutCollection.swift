@@ -1,7 +1,8 @@
 #if TEXTUAL_ENABLE_TEXT_SELECTION
   import SwiftUI
 
-  /// The layouts of the text fragments below a selection container, read from their ``TextLayoutBox``es.
+  /// The layouts of the text fragments below a selection container, placed in it, read from their
+  /// ``TextLayoutBox``es.
   ///
   /// It reads the boxes the first time it is used, so it holds what the fragments drew by then.
   final class LiveTextLayoutCollection: TextLayoutCollection {
@@ -10,16 +11,18 @@
     }
 
     private lazy var entries: [(layout: Text.Layout, origin: CGPoint)] = boxes.compactMap { box in
-      guard let entry = box.layout, entry.layout.isTextFragment else {
+      guard let entry = box.layout(in: container), entry.layout.isTextFragment else {
         return nil
       }
       return entry
     }
 
     private let boxes: [TextLayoutBox]
+    private let container: TextSelectionContainerID
 
-    init(boxes: [TextLayoutBox]) {
+    init(boxes: [TextLayoutBox], container: TextSelectionContainerID) {
       self.boxes = boxes
+      self.container = container
     }
 
     func isEqual(to other: any TextLayoutCollection) -> Bool {

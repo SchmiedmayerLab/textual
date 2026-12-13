@@ -40,8 +40,9 @@
       assertSnapshot(of: view, as: .textLayoutCollection())
     }
 
-    @Test func nestedSelectionContainerKeepsItsFragments() {
-      // The paragraph's `InlineText` has its own selection container, so the outer collection holds only "Outer".
+    @Test func nestedSelectionContainerFragmentIsPlacedInTheOuterOne() {
+      // The paragraph's `InlineText` is a selection container of its own; the outer collection still places
+      // "Inner" where it is in the outer container, 40 points in from "Outer".
       let view = StructuredText(markdown: "Outer")
         .textual.paragraphStyle(NestedInlineTextParagraphStyle())
         .padding(.horizontal)

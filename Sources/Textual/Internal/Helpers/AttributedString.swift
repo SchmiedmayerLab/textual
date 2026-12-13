@@ -20,6 +20,10 @@ extension AttributedStringProtocol {
     uniqueValues(for: \.textual.attachment)
   }
 
+  var containsLinks: Bool {
+    runs.contains { $0.link != nil }
+  }
+
   func containsValues<T>(for keyPaths: Set<KeyPath<AttributeContainer, T?>>) -> Bool {
     runs.contains { run in
       keyPaths.first { keyPath in

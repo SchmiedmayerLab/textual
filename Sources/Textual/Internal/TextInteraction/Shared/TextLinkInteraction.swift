@@ -12,8 +12,23 @@ import SwiftUI
 struct TextLinkInteraction: ViewModifier {
   @Environment(\.openURL) private var openURL
 
+  /// Whether the fragment has a link to tap; without one, the overlay would only cost a layout query.
+  let isEnabled: Bool
+
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_LINKS
+      if isEnabled {
+        linkInteraction(content)
+      } else {
+        content
+      }
+    #else
+      content
+    #endif
+  }
+
+  #if TEXTUAL_ENABLE_LINKS
+    private func linkInteraction(_ content: Content) -> some View {
       content
         .overlayPreferenceValue(Text.LayoutKey.self) { value in
           if let anchoredLayout = value.first {
@@ -29,12 +44,8 @@ struct TextLinkInteraction: ViewModifier {
             }
           }
         }
-    #else
-      content
-    #endif
-  }
+    }
 
-  #if TEXTUAL_ENABLE_LINKS
     private func tap(origin: CGPoint, layout: Text.Layout) -> some Gesture {
       SpatialTapGesture()
         .onEnded { value in

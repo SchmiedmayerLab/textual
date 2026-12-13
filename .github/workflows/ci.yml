@@ -13,8 +13,6 @@ on:
       - '**.png'
       - '**.jpg'
   pull_request:
-    branches:
-      - '*'
     paths-ignore:
       - '**.md'
       - 'LICENSE*'

@@ -74,11 +74,6 @@ public struct Overflow<Content: View>: View {
             .transformPreference(Text.LayoutKey.self) { value in
               value = []
             }
-            #if TEXTUAL_ENABLE_TEXT_SELECTION
-              .transformPreference(TextLayoutBoxKey.self) { value in
-                value = []
-              }
-            #endif
         }
       }
       .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.width) {

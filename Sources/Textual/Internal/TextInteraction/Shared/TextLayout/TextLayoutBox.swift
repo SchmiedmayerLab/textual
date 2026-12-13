@@ -78,7 +78,7 @@
     @MainActor func layoutBoxDidChange()
   }
 
-  /// The boxes of the fragments below a view, in drawing order.
+  /// The boxes of the fragments below a view, up to the nearest selection interaction, in drawing order.
   struct TextLayoutBoxKey: PreferenceKey {
     static let defaultValue: [TextLayoutBox] = []
 
@@ -132,7 +132,10 @@
       ) { isTooLarge in
         isTooLargeToRender = isTooLarge
       }
-      .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .textSelectionContainer).origin }) { origin in
+      .onGeometryChange(
+        for: CGPoint.self,
+        of: { $0.frame(in: .textSelectionContainer).origin }
+      ) { origin in
         // SwiftUI draws the text on whole pixels, which the frame does not report.
         func pixelAligned(_ value: CGFloat) -> CGFloat {
           (value * displayScale + 0.5).rounded(.down) / displayScale

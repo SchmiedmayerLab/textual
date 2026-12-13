@@ -14,7 +14,8 @@
           }
         }
       }
-      return TextPosition(indexPath: .init(runSlice: 0, run: 0, line: 0, layout: 0), affinity: .upstream)
+      return TextPosition(
+        indexPath: .init(runSlice: 0, run: 0, line: 0, layout: 0), affinity: .upstream)
     }
 
     var endPosition: TextPosition {
@@ -22,7 +23,9 @@
         for (lineIndex, line) in layout.lines.enumerated().reversed() {
           for (runIndex, run) in line.runs.enumerated().reversed() where !run.slices.isEmpty {
             return TextPosition(
-              indexPath: .init(runSlice: run.slices.endIndex - 1, run: runIndex, line: lineIndex, layout: layoutIndex),
+              indexPath: .init(
+                runSlice: run.slices.endIndex - 1, run: runIndex, line: lineIndex,
+                layout: layoutIndex),
               affinity: .upstream
             )
           }

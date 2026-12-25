@@ -73,9 +73,12 @@ struct AttachmentView: View {
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      // The bounds are absolute, like the drawing of the canvas
+      .environment(\.layoutDirection, .leftToRight)
       // Without a container, a single child takes on the bounds of the canvas
       .accessibilityElement(children: .contain)
     }
+    .accessibilityHidden(accessibilityElements.isEmpty)
   }
 
   private var accessibilityElements: [AttachmentAccessibilityElement] {

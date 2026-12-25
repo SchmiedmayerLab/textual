@@ -48,7 +48,7 @@ test-visionos:
 	xcodebuild test -scheme Textual -destination platform="$(PLATFORM_VISIONOS)"
 
 format:
-	swift format \
+	xcrun swift format \
 		--ignore-unparsable-files \
 		--in-place \
 		--parallel \

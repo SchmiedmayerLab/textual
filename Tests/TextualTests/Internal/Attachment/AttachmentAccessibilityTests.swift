@@ -85,9 +85,13 @@ struct AttachmentAccessibilityElementTests {
       #expect(abs(image.frame.maxX - text.frame.maxX) <= 1)
     }
 
-    @Test(arguments: ["Text", "Text ![](https://example.com/1.png) text"])
-    func textWithoutDescribedImagesHasNoOtherElements(markdown: String) async throws {
-      #expect(try await elements(of: markdown).map(\.role) == [.staticText])
+    @Test(arguments: [("Text", 0), ("Text ![](https://example.com/1.png) text", 30)])
+    func textWithoutDescribedImagesHasNoOtherElements(
+      markdown: String, minimumHeight: CGFloat
+    ) async throws {
+      let elements = try await elements(of: markdown)
+      #expect(elements.map(\.role) == [.staticText])
+      #expect(elements.allSatisfy { $0.frame.height >= minimumHeight })
     }
 
     private func elements(
@@ -105,12 +109,10 @@ struct AttachmentAccessibilityElementTests {
       )
       window.contentView = view
 
-      // SwiftUI only builds the accessibility tree once an assistive app asks for it
+      // SwiftUI only builds the accessibility tree once an assistive app asks for it. The setting is
+      // shared by the process and stays on, because turning it off would break tests that run in parallel.
       let enhancedUserInterface = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
       NSApplication.shared.accessibilitySetValue(true, forAttribute: enhancedUserInterface)
-      defer {
-        NSApplication.shared.accessibilitySetValue(false, forAttribute: enhancedUserInterface)
-      }
 
       // The images are loaded and laid out once the elements stay the same
       var previous: [CGRect] = []

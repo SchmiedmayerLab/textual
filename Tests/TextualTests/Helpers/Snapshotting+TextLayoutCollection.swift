@@ -12,7 +12,8 @@
       return json.asyncPullback { (view: Value) -> Async<CodableTextLayoutCollection> in
         // Capture layout from view
         var capturedLayoutCollection: (any TextLayoutCollection)?
-        let viewWithCapture = view.overlayTextLayoutCollection(size: config.size ?? .zero) {
+        // Fragments publish their layouts only where text selection is enabled.
+        let viewWithCapture = view.textual.textSelection(.enabled).overlayTextLayoutCollection {
           layoutCollection in
           capturedLayoutCollection = layoutCollection
           return Color.clear

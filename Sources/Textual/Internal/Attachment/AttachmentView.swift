@@ -13,8 +13,8 @@ import SwiftUI
 // inside the selected range. Inline-style attachments (for example, emoji) are not dimmed.
 //
 // Accessibility:
-// Neither the placeholders nor the drawing of a `Canvas` are accessible. The canvas therefore has an
-// accessibility child for each attachment, at the bounds of its run and labeled with its description.
+// Neither the placeholders nor the drawing of a `Canvas` is accessible. The canvas therefore has an
+// accessibility child for each attachment that has a description, at the bounds of its run.
 
 struct AttachmentView: View {
   #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit)
@@ -62,26 +62,35 @@ struct AttachmentView: View {
       }
     }
     .accessibilityChildren {
-      ZStack {
-        ForEach(Array(accessibilityElements.enumerated()), id: \.offset) { _, element in
-          Rectangle()
+      ZStack(alignment: .topLeading) {
+        ForEach(accessibilityElements) { element in
+          Color.clear
             .frame(width: element.bounds.width, height: element.bounds.height)
+            .accessibilityElement()
             .accessibilityLabel(Text(verbatim: element.label))
-            .accessibilityAddTraits(.isImage)
-            .position(x: element.bounds.midX, y: element.bounds.midY)
+            .accessibilityAddTraits(element.isImage ? .isImage : [])
+            .offset(x: element.bounds.minX, y: element.bounds.minY)
         }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      // Without a container, a single child takes on the bounds of the canvas
+      .accessibilityElement(children: .contain)
     }
   }
 
-  private var accessibilityElements: [(label: String, bounds: CGRect)] {
+  private var accessibilityElements: [AttachmentAccessibilityElement] {
     layout.flatMap { line in
       line.compactMap { run in
-        guard let label = run.attachment?.description, !label.isEmpty else {
-          return nil
-        }
-        return (label, run.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y))
+        run.attachment.map { ($0, run.typographicBounds.rect) }
       }
+    }
+    .enumerated()
+    .compactMap { index, run in
+      AttachmentAccessibilityElement(
+        id: index,
+        attachment: run.0,
+        bounds: run.1.offsetBy(dx: origin.x, dy: origin.y)
+      )
     }
   }
 
@@ -109,5 +118,28 @@ struct AttachmentView: View {
     #else
       1
     #endif
+  }
+}
+
+struct AttachmentAccessibilityElement: Identifiable {
+  let id: Int
+  let label: String
+  let isImage: Bool
+  let bounds: CGRect
+
+  /// Creates the element of an attachment, or `nil` if the attachment has no description to read.
+  init?(id: Int, attachment: AnyAttachment, bounds: CGRect) {
+    // The text of an image without alternative text is the object replacement character
+    let label = attachment.description
+      .replacingOccurrences(of: "\u{FFFC}", with: "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !label.isEmpty else {
+      return nil
+    }
+
+    self.id = id
+    self.label = label
+    self.isImage = attachment.selectionStyle == .object
+    self.bounds = bounds
   }
 }

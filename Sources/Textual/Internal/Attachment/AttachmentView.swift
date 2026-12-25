@@ -11,6 +11,10 @@ import SwiftUI
 // Selection integration:
 // On macOS, when text selection is enabled, object-style attachments are dimmed when they fall
 // inside the selected range. Inline-style attachments (for example, emoji) are not dimmed.
+//
+// Accessibility:
+// Neither the placeholders nor the drawing of a `Canvas` are accessible. The canvas therefore has an
+// accessibility child for each attachment, at the bounds of its run and labeled with its description.
 
 struct AttachmentView: View {
   #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit)
@@ -55,6 +59,28 @@ struct AttachmentView: View {
       ForEach(Array(attachments), id: \.self) { attachment in
         attachment.body
           .tag(attachment)
+      }
+    }
+    .accessibilityChildren {
+      ZStack {
+        ForEach(Array(accessibilityElements.enumerated()), id: \.offset) { _, element in
+          Rectangle()
+            .frame(width: element.bounds.width, height: element.bounds.height)
+            .accessibilityLabel(Text(verbatim: element.label))
+            .accessibilityAddTraits(.isImage)
+            .position(x: element.bounds.midX, y: element.bounds.midY)
+        }
+      }
+    }
+  }
+
+  private var accessibilityElements: [(label: String, bounds: CGRect)] {
+    layout.flatMap { line in
+      line.compactMap { run in
+        guard let label = run.attachment?.description, !label.isEmpty else {
+          return nil
+        }
+        return (label, run.typographicBounds.rect.offsetBy(dx: origin.x, dy: origin.y))
       }
     }
   }

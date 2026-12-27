@@ -3,78 +3,65 @@
 
   // MARK: - Overview
   //
-  // `TextLayoutBox` carries a fragment's `Text.Layout` to the selection system without `Text.LayoutKey`.
+  // `TextLayoutBox` carries a fragment's `Text.Layout` to the selection system.
   //
   // `Text.LayoutKey` anchors each layout to the window, so inside a scroll view its value changes on every
-  // scrolled frame, and SwiftUI lays out every fragment on screen again to publish it. A text renderer sees a
-  // fragment's layout only when SwiftUI draws the fragment, which scrolling does not do.
+  // scrolled frame, and SwiftUI lays out every fragment on screen again for as long as something reads it.
+  // `TextLayoutReader` therefore reads it from a hidden copy of the text, which exists only until the layout for
+  // the current text and size has arrived in the fragment's box.
   //
-  // While selection is enabled, each fragment draws through `TextLayoutCapture`, which keeps the layout in the
-  // fragment's box, and records where the fragment sits in each selection container around it, so a container
-  // nested in another one and the outer one both place it correctly. The boxes reach `TextSelectionInteraction`
-  // through `TextLayoutBoxKey`, a preference that changes only when fragments come or go. When a box's layout or
-  // origins change, it tells the selection models that read it, which rebuild their layout collections.
+  // The fragment itself draws through `TextDrawing`, a text renderer that changes nothing about the text but makes
+  // SwiftUI draw it with far less memory and less work per scrolled frame. The layout a renderer gets is no
+  // substitute for the copy's: for text whose glyphs can reach past their lines, such as italics or emoji, SwiftUI
+  // shifts it by the room it reserves for them.
   //
-  // SwiftUI draws nothing for a fragment that is too large to draw through a text renderer, such as a long code
-  // block. Such a fragment draws without one and reads its layout from `Text.LayoutKey`, paying for a layout on
-  // every scrolled frame.
+  // The fragment also records where it sits in each selection container around it, so a container nested in
+  // another one and the outer one both place it correctly. The boxes reach `TextSelectionInteraction` through
+  // `TextLayoutBoxKey`, a preference that changes only when fragments come or go. When a box's layout or origins
+  // change, it tells the selection models that read it, which rebuild their layout collections.
 
-  /// The latest layout a fragment drew, and the fragment's origin in each selection container around it.
+  /// A fragment's current layout, and the fragment's origin in each selection container around it.
+  ///
+  /// Only the main thread touches a box. It is `Sendable` because preference values have to be.
   final class TextLayoutBox: @unchecked Sendable, Equatable {
-    private let lock = NSLock()
-    private var drawnLayout: Text.Layout?
-    private var drawnOrigins: [TextSelectionContainerID: CGPoint] = [:]
+    private var layout: Text.Layout?
+    private var origins: [TextSelectionContainerID: CGPoint] = [:]
 
     /// The selection models that read this box.
     private var observers: [WeakObserver] = []
 
-    /// The layout and the fragment's origin in `container`, once the fragment has been drawn and placed.
+    /// The layout and the fragment's origin in `container`, once the fragment has been laid out and placed.
     func layout(in container: TextSelectionContainerID) -> (layout: Text.Layout, origin: CGPoint)? {
-      lock.withLock {
-        guard let drawnLayout, let origin = drawnOrigins[container] else {
-          return nil
-        }
-        return (drawnLayout, origin)
+      guard let layout, let origin = origins[container] else {
+        return nil
       }
+      return (layout, origin)
     }
 
-    /// Records a drawn layout. The renderer may call this off the main thread.
     func setLayout(_ layout: Text.Layout) {
-      let changed = lock.withLock {
-        guard drawnLayout != layout else { return false }
-        drawnLayout = layout
-        return true
-      }
-      if changed {
-        notifyObservers()
-      }
+      guard layout != self.layout else { return }
+      self.layout = layout
+      notifyObservers()
     }
 
     func setOrigins(_ origins: [TextSelectionContainerID: CGPoint]) {
-      let changed = lock.withLock {
-        guard drawnOrigins != origins else { return false }
-        drawnOrigins = origins
-        return true
-      }
-      if changed {
-        notifyObservers()
-      }
+      guard origins != self.origins else { return }
+      self.origins = origins
+      notifyObservers()
     }
 
     func addObserver(_ observer: any TextLayoutBoxObserver) {
-      lock.withLock {
-        observers.removeAll { $0.value == nil }
-        if !observers.contains(where: { $0.value === observer }) {
-          observers.append(WeakObserver(value: observer))
-        }
+      observers.removeAll { $0.value == nil }
+      if !observers.contains(where: { $0.value === observer }) {
+        observers.append(WeakObserver(value: observer))
       }
     }
 
     private func notifyObservers() {
-      // Never call into a model while SwiftUI draws or updates the view graph.
+      // Never call into a model while SwiftUI updates the view graph.
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
-          for observer in self.lock.withLock({ self.observers }) {
+          for observer in self.observers {
             observer.value?.layoutBoxDidChange()
           }
         }
@@ -103,64 +90,122 @@
     }
   }
 
-  /// Draws a fragment unchanged and keeps the layout it drew.
-  struct TextLayoutCapture: TextRenderer {
+  /// Publishes a fragment's layout and origins to the selection system through its ``TextLayoutBox``.
+  struct TextLayoutPublisher: ViewModifier {
+    /// The longest side, in pixels, of a fragment that draws through a text renderer.
+    ///
+    /// SwiftUI draws such a fragment into one texture and leaves it blank if the GPU has none that large. The
+    /// limit is 8,192 pixels in Simulator and 16,384 on an M5 Mac. This leaves room for what SwiftUI adds around
+    /// the text.
+    private static let maximumRenderedLength: CGFloat = 8000
+
+    private struct Geometry: Equatable {
+      let size: CGSize
+      let origins: [CGPoint]
+    }
+
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.textSelectionContainers) private var containers
+    @State private var size = CGSize.zero
+
+    let text: Text
     let box: TextLayoutBox
 
+    func body(content: Content) -> some View {
+      Group {
+        if max(size.width, size.height) * displayScale > Self.maximumRenderedLength {
+          content
+        } else {
+          content.textRenderer(TextDrawing())
+        }
+      }
+      .background(alignment: .topLeading) {
+        TextLayoutReader(text: text, size: size, box: box)
+      }
+      .onGeometryChange(
+        for: Geometry.self,
+        of: { [containers] proxy in
+          Geometry(
+            size: proxy.size,
+            origins: containers.map { proxy.frame(in: .named($0)).origin }
+          )
+        }
+      ) { geometry in
+        size = geometry.size
+        let origins = geometry.origins.map { $0.pixelAligned(displayScale: displayScale) }
+        box.setOrigins(Dictionary(zip(containers, origins), uniquingKeysWith: { $1 }))
+      }
+      .preference(key: TextLayoutBoxKey.self, value: [box])
+    }
+  }
+
+  /// Draws a text the way SwiftUI does.
+  private struct TextDrawing: TextRenderer {
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-      box.setLayout(layout)
       for line in layout {
         context.draw(line)
       }
     }
   }
 
-  /// Publishes a fragment's layout and origin to the selection system through a ``TextLayoutBox``.
-  struct TextLayoutPublisher: ViewModifier {
-    /// The longest side, in pixels, of a fragment that SwiftUI still draws through a text renderer.
-    ///
-    /// SwiftUI leaves a fragment drawn through a text renderer blank when a side is longer than this. In
-    /// Simulator, text 8,147 pixels tall draws and text 8,201 pixels tall does not.
-    private static let maximumRenderedLength: CGFloat = 8192
+  extension CGPoint {
+    /// The point SwiftUI draws text at whose frame starts here: it draws on whole pixels.
+    fileprivate func pixelAligned(displayScale: CGFloat) -> CGPoint {
+      CGPoint(
+        x: (x * displayScale + 0.5).rounded(.down) / displayScale,
+        y: (y * displayScale + 0.5).rounded(.down) / displayScale
+      )
+    }
+  }
 
+  /// Lays out a hidden copy of a text behind it, once for every change that can move its lines.
+  private struct TextLayoutReader: View {
+    /// What a layout depends on. Other settings, such as the line spacing, also change the text's size.
+    private struct Input: Equatable {
+      let text: Text
+      let size: CGSize
+      let environment: TextEnvironmentValues
+      let alignment: TextAlignment
+      let layoutDirection: LayoutDirection
+      let displayScale: CGFloat
+    }
+
+    @Environment(\.textEnvironment) private var environment
+    @Environment(\.multilineTextAlignment) private var alignment
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.displayScale) private var displayScale
-    @Environment(\.textSelectionContainers) private var containers
-    @State private var box = TextLayoutBox()
-    @State private var isTooLargeToRender = false
 
-    func body(content: Content) -> some View {
-      let displayScale = displayScale
-      Group {
-        if isTooLargeToRender {
-          // Without a renderer, the layout comes from `Text.LayoutKey`, at the cost of a layout on every scrolled
-          // frame. Only fragments this large pay it.
-          content.onPreferenceChange(Text.LayoutKey.self) { [box] value in
-            if let layout = value.first?.layout {
-              box.setLayout(layout)
+    @State private var readInput: Input?
+
+    let text: Text
+    let size: CGSize
+    let box: TextLayoutBox
+
+    var body: some View {
+      let input = Input(
+        text: text,
+        size: size,
+        environment: environment,
+        alignment: alignment,
+        layoutDirection: layoutDirection,
+        displayScale: displayScale
+      )
+      // Lazy containers measure their content in passes that have no width yet, whose layouts have no lines.
+      if input != readInput, size.width > 0 {
+        text
+          .hidden()
+          .accessibilityHidden(true)
+          .onPreferenceChange(Text.LayoutKey.self) { value in
+            MainActor.assumeIsolated {
+              if let layout = value.first?.layout {
+                box.setLayout(layout)
+                readInput = input
+              }
             }
           }
-        } else {
-          content.textRenderer(TextLayoutCapture(box: box))
-        }
+          // The fragment's overlays read the layout of the text itself.
+          .transformPreference(Text.LayoutKey.self) { $0 = [] }
       }
-      .onGeometryChange(
-        for: Bool.self,
-        of: { max($0.size.width, $0.size.height) * displayScale > Self.maximumRenderedLength }
-      ) { isTooLarge in
-        isTooLargeToRender = isTooLarge
-      }
-      .onGeometryChange(
-        for: [CGPoint].self,
-        of: { proxy in containers.map { proxy.frame(in: .named($0)).origin } }
-      ) { origins in
-        // SwiftUI draws the text on whole pixels, which the frame does not report.
-        func pixelAligned(_ value: CGFloat) -> CGFloat {
-          (value * displayScale + 0.5).rounded(.down) / displayScale
-        }
-        let alignedOrigins = origins.map { CGPoint(x: pixelAligned($0.x), y: pixelAligned($0.y)) }
-        box.setOrigins(Dictionary(zip(containers, alignedOrigins), uniquingKeysWith: { $1 }))
-      }
-      .preference(key: TextLayoutBoxKey.self, value: [box])
     }
   }
 
@@ -172,5 +217,8 @@
   extension EnvironmentValues {
     /// The selection containers around a view, outermost first.
     @Entry var textSelectionContainers: [TextSelectionContainerID] = []
+
+    /// The box of the fragment a view belongs to, when text selection is enabled.
+    @Entry var textLayoutBox: TextLayoutBox?
   }
 #endif

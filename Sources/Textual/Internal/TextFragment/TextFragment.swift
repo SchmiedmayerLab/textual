@@ -55,9 +55,11 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
   }
 
   var body: some View {
-    builderCache.builder(for: content, environment: textEnvironment).text
+    let text = builderCache.builder(for: content, environment: textEnvironment).text
       .customAttribute(TextFragmentAttribute())
-      .modifier(TextLayoutPublishing())
+
+    text
+      .modifier(TextLayoutPublishing(text: text))
       .onGeometryChange(for: CGSize?.self, of: \.textContainerSize) { size in
         guard let size else { return }
         builderCache.builder(for: content, environment: textEnvironment)
@@ -68,22 +70,41 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
       // layout query on every update. A fragment without attachments or links has nothing for them to do.
       .modifier(AttachmentOverlay(attachments: content.attachments()))
       .modifier(TextLinkInteraction(isEnabled: content.containsLinks))
+      .modifier(TextLayoutBoxScope())
   }
 }
 
 struct TextFragmentAttribute: TextAttribute {
 }
 
-/// Hands the fragment's layout to the selection system, when text selection is enabled.
-private struct TextLayoutPublishing: ViewModifier {
+/// Gives the fragment a box for its layout, when text selection is enabled.
+private struct TextLayoutBoxScope: ViewModifier {
   #if TEXTUAL_ENABLE_TEXT_SELECTION
     @Environment(\.textSelection) private var textSelection
+    @State private var box = TextLayoutBox()
   #endif
 
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_TEXT_SELECTION
-      if textSelection.allowsSelection {
-        content.modifier(TextLayoutPublisher())
+      content.environment(\.textLayoutBox, textSelection.allowsSelection ? box : nil)
+    #else
+      content
+    #endif
+  }
+}
+
+/// Hands the fragment's layout to the selection system, if the fragment has a box for it.
+private struct TextLayoutPublishing: ViewModifier {
+  #if TEXTUAL_ENABLE_TEXT_SELECTION
+    @Environment(\.textLayoutBox) private var box
+  #endif
+
+  let text: Text
+
+  func body(content: Content) -> some View {
+    #if TEXTUAL_ENABLE_TEXT_SELECTION
+      if let box {
+        content.modifier(TextLayoutPublisher(text: text, box: box))
       } else {
         content
       }

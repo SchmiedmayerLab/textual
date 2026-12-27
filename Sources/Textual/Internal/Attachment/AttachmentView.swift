@@ -15,6 +15,7 @@ import SwiftUI
 struct AttachmentView: View {
   #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit)
     @Environment(TextSelectionModel.self) private var textSelectionModel: TextSelectionModel?
+    @Environment(\.textLayoutBox) private var textLayoutBox
   #endif
   private let attachments: Set<AnyAttachment>
   private let origin: CGPoint
@@ -69,7 +70,7 @@ struct AttachmentView: View {
         attachment.selectionStyle == .object,
         let textSelectionModel,
         let selectedRange = textSelectionModel.selectedRange,
-        let layoutIndex = textSelectionModel.layoutIndex(of: layout)
+        let layoutIndex = textLayoutBox.flatMap(textSelectionModel.layoutIndex)
       else {
         return 1
       }

@@ -14,7 +14,7 @@
       false
     }
 
-    func index(of layout: Text.Layout) -> Int? {
+    func index(of box: TextLayoutBox) -> Int? {
       nil
     }
   }

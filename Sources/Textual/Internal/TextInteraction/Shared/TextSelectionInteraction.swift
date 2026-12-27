@@ -33,7 +33,9 @@ struct TextSelectionInteraction: ViewModifier {
     #if TEXTUAL_ENABLE_TEXT_SELECTION
       if textSelection.allowsSelection {
         content
-          .environment(\.textSelectionContainers, (isIsolated ? [] : enclosingContainers) + [container])
+          .environment(
+            \.textSelectionContainers, (isIsolated ? [] : enclosingContainers) + [container]
+          )
           .coordinateSpace(.named(container))
           .overlayPreferenceValue(TextLayoutBoxKey.self) { boxes in
             Color.clear

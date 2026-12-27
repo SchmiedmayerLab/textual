@@ -12,9 +12,10 @@
   // vertical gaps between lines so selection highlights appear as a single block.
 
   extension TextLayoutCollection {
-    func selectionRects(for range: TextRange, layout: Text.Layout) -> [TextSelectionRect] {
+    /// The part of the selection in one fragment, relative to the fragment.
+    func selectionRects(for range: TextRange, in box: TextLayoutBox) -> [TextSelectionRect] {
       guard
-        let layoutIndex = self.index(of: layout),
+        let layoutIndex = self.index(of: box),
         let clampedRange = self.clampRange(range, layoutIndex: layoutIndex)
       else {
         return []

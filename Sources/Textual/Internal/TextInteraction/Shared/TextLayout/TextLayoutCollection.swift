@@ -6,7 +6,7 @@
 
     func isEqual(to other: any TextLayoutCollection) -> Bool
     func needsPositionReconciliation(with other: any TextLayoutCollection) -> Bool
-    func index(of layout: Text.Layout) -> Int?
+    func index(of box: TextLayoutBox) -> Int?
   }
 
   protocol TextLayout {

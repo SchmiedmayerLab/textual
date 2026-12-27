@@ -1,28 +1,22 @@
 #if TEXTUAL_ENABLE_TEXT_SELECTION
   import SwiftUI
 
-  /// The layouts of the text fragments below a selection container, placed in it, read from their
-  /// ``TextLayoutBox``es.
-  ///
-  /// It reads the boxes the first time it is used, so it holds what the fragments drew by then.
+  /// The layouts of the text fragments below a selection container, placed in it, as their
+  /// ``TextLayoutBox``es held them when the collection was made.
   final class LiveTextLayoutCollection: TextLayoutCollection {
     private(set) lazy var layouts: [any TextLayout] = entries.map {
       LiveTextLayout(base: $0.layout, origin: $0.origin)
     }
 
-    private lazy var entries: [(layout: Text.Layout, origin: CGPoint)] = boxes.compactMap { box in
-      guard let entry = box.layout(in: container), entry.layout.isTextFragment else {
-        return nil
-      }
-      return entry
-    }
-
-    private let boxes: [TextLayoutBox]
-    private let container: TextSelectionContainerID
+    private let entries: [(box: TextLayoutBox, layout: Text.Layout, origin: CGPoint)]
 
     init(boxes: [TextLayoutBox], container: TextSelectionContainerID) {
-      self.boxes = boxes
-      self.container = container
+      self.entries = boxes.compactMap { box in
+        guard let (layout, origin) = box.layout(in: container), layout.isTextFragment else {
+          return nil
+        }
+        return (box, layout, origin)
+      }
     }
 
     func isEqual(to other: any TextLayoutCollection) -> Bool {
@@ -30,7 +24,9 @@
         return false
       }
       return entries.count == other.entries.count
-        && zip(entries, other.entries).allSatisfy { $0.layout == $1.layout && $0.origin == $1.origin }
+        && zip(entries, other.entries).allSatisfy {
+          $0.layout == $1.layout && $0.origin == $1.origin
+        }
     }
 
     func needsPositionReconciliation(with other: any TextLayoutCollection) -> Bool {
@@ -38,10 +34,8 @@
       entries.map(\.layout) != (other as? LiveTextLayoutCollection)?.entries.map(\.layout)
     }
 
-    func index(of layout: Text.Layout) -> Int? {
-      layouts.firstIndex { textLayout in
-        (textLayout as? LiveTextLayout)?.base == layout
-      }
+    func index(of box: TextLayoutBox) -> Int? {
+      entries.firstIndex { $0.box === box }
     }
   }
 

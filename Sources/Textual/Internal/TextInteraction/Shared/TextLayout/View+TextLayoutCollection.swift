@@ -11,9 +11,9 @@
   extension View {
     /// Overlays the layouts of the text fragments below this view, placed in it.
     ///
-    /// The collection reads the fragments' boxes when it is first used, so it holds what they drew by then.
+    /// The closure gets a function that makes the collection from what the fragments' boxes hold when it is called.
     func overlayTextLayoutCollection<Overlay: View>(
-      @ViewBuilder content: @escaping (any TextLayoutCollection) -> Overlay
+      @ViewBuilder content: @escaping (@escaping () -> any TextLayoutCollection) -> Overlay
     ) -> some View {
       modifier(TextLayoutCollectionOverlay(overlay: content))
     }
@@ -23,14 +23,14 @@
     @Environment(\.textSelectionContainers) private var enclosingContainers
     @State private var container = TextSelectionContainerID()
 
-    let overlay: (any TextLayoutCollection) -> Overlay
+    let overlay: (@escaping () -> any TextLayoutCollection) -> Overlay
 
     func body(content: Content) -> some View {
       content
         .environment(\.textSelectionContainers, enclosingContainers + [container])
         .coordinateSpace(.named(container))
         .overlayPreferenceValue(TextLayoutBoxKey.self) { boxes in
-          overlay(LiveTextLayoutCollection(boxes: boxes, container: container))
+          overlay { LiveTextLayoutCollection(boxes: boxes, container: container) }
         }
     }
   }

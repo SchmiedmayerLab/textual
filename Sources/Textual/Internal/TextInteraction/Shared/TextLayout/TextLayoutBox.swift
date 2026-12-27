@@ -26,8 +26,8 @@
   final class TextLayoutBox: @unchecked Sendable, Equatable {
     private var layout: Text.Layout?
 
-    /// Whether the fragment has been laid out. A fragment that was just added has not.
-    var isMeasured: Bool { layout != nil }
+    /// Whether the fragment has a layout or is known to need none. A fragment that was just added has not.
+    private(set) var isMeasured = false
 
     private var origins: [TextSelectionContainerID: CGPoint] = [:]
 
@@ -45,6 +45,14 @@
     func setLayout(_ layout: Text.Layout) {
       guard layout != self.layout else { return }
       self.layout = layout
+      isMeasured = true
+      notifyObservers()
+    }
+
+    /// Records that the fragment has no width, so there is nothing to lay out.
+    func setHasNoWidth() {
+      guard !isMeasured else { return }
+      isMeasured = true
       notifyObservers()
     }
 
@@ -106,22 +114,24 @@
     private struct Geometry: Equatable {
       let size: CGSize
       let origins: [CGPoint]
+      let displayScale: CGFloat
     }
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.textSelectionContainers) private var containers
     @State private var size = CGSize.zero
-    /// Stays set once it is: an app's renderer that applies instead of `TextDrawing` can make the text smaller,
-    /// and the fragment would switch back and forth.
-    @State private var isTooLargeToRender = false
+    /// The text that was too large to draw through a renderer, if the fragment draws without one.
+    ///
+    /// The size alone cannot tell when the fragment may use one again: without `TextDrawing`, a renderer that the
+    /// app set around the text applies and can make it smaller. The fragment would switch back and forth.
+    @State private var oversizedText: Text?
 
     let text: Text
-    let isBlank: Bool
     let box: TextLayoutBox
 
     func body(content: Content) -> some View {
       Group {
-        if isTooLargeToRender {
+        if oversizedText != nil {
           content
         } else {
           content.textRenderer(TextDrawing())
@@ -129,30 +139,43 @@
       }
       .background(alignment: .topLeading) {
         // The copy draws nothing, but a renderer that the app set around the text could give it another size.
-        if isTooLargeToRender {
-          TextLayoutReader(text: text, isBlank: isBlank, size: size, box: box)
+        if oversizedText != nil {
+          TextLayoutReader(text: text, size: size, box: box)
         } else {
-          TextLayoutReader(text: text, isBlank: isBlank, size: size, box: box)
+          TextLayoutReader(text: text, size: size, box: box)
             .textRenderer(TextDrawing())
         }
       }
       .onGeometryChange(
         for: Geometry.self,
-        of: { [containers] proxy in
+        of: { [containers, displayScale] proxy in
           Geometry(
             size: proxy.size,
-            origins: containers.map { proxy.frame(in: .named($0)).origin }
+            origins: containers.map { proxy.frame(in: .named($0)).origin },
+            displayScale: displayScale
           )
         }
       ) { geometry in
         size = geometry.size
-        if max(size.width, size.height) * displayScale > Self.maximumRenderedLength {
-          isTooLargeToRender = true
+        if size.width == 0 {
+          box.setHasNoWidth()
         }
-        let origins = geometry.origins.map { $0.pixelAligned(displayScale: displayScale) }
+        updateOversizedText(size: geometry.size, displayScale: geometry.displayScale)
+        let origins = geometry.origins.map { $0.pixelAligned(displayScale: geometry.displayScale) }
         box.setOrigins(Dictionary(zip(containers, origins), uniquingKeysWith: { $1 }))
       }
+      .onChange(of: text) {
+        updateOversizedText(size: size, displayScale: displayScale)
+      }
       .preference(key: TextLayoutBoxKey.self, value: [box])
+    }
+
+    private func updateOversizedText(size: CGSize, displayScale: CGFloat) {
+      if max(size.width, size.height) * displayScale > Self.maximumRenderedLength {
+        oversizedText = text
+      } else if let oversizedText, oversizedText != text {
+        self.oversizedText = nil
+      }
     }
   }
 
@@ -204,7 +227,6 @@
     @State private var readInput: Input?
 
     let text: Text
-    let isBlank: Bool
     let size: CGSize
     let box: TextLayoutBox
 
@@ -221,9 +243,8 @@
         minimumScaleFactor: minimumScaleFactor,
         displayScale: displayScale
       )
-      // Lazy containers measure their content in passes that have no width yet, whose layouts have no lines. Only
-      // blank text never gets a width.
-      if input != readInput, size.width > 0 || isBlank {
+      // Lazy containers measure their content in passes that have no width yet, whose layouts have no lines.
+      if input != readInput, size.width > 0 {
         text
           .hidden()
           .accessibilityHidden(true)

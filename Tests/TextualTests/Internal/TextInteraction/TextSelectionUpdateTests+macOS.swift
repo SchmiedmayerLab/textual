@@ -12,6 +12,7 @@
     fileprivate final class Content {
       var markdown = ""
       var truncationMode = Text.TruncationMode.tail
+      var displayScale: CGFloat = 2
     }
 
     @Test func selectionSurvivesReplacingAnotherFragment() async throws {
@@ -29,6 +30,19 @@
       #expect(
         model.text(in: TextRange(start: model.startPosition, end: model.endPosition)).hasSuffix(
           "Another"))
+    }
+
+    @Test(arguments: ["\u{200B}", "&nbsp;"]) func textWithoutWidthDoesNotHoldUpOtherText(
+      paragraph: String
+    ) async throws {
+      let content = Content()
+      content.markdown = "Stable\n\n\(paragraph)"
+      let host = try await SelectionHost { Document(content: content) }
+      try host.select(prefixOfLength: 6)
+
+      content.markdown = "Change\n\n\(paragraph)"
+      try await host.settle()
+      #expect(try host.selectedText == "Change")
     }
 
     @Test func clearedTextIsNoLongerSelectable() async throws {
@@ -60,7 +74,7 @@
 
     @Test func anAppsRendererDoesNotChangeWhatIsSelectable() async throws {
       let content = Content()
-      content.markdown = (0..<8).map { "line \($0)" }.joined(separator: "  \n")
+      content.markdown = lines(8)
       let host = try await SelectionHost {
         InlineText(content: content).textRenderer(HeightLimitingRenderer(height: 50))
       }
@@ -70,7 +84,7 @@
 
     @Test func aTextAtTheSizeLimitSettles() async throws {
       let content = Content()
-      content.markdown = (0..<600).map { "line \($0)" }.joined(separator: "  \n")
+      content.markdown = lines(600)
       let counter = HeightLimitingRenderer.Counter()
       let host = try await SelectionHost {
         ScrollView {
@@ -82,6 +96,48 @@
 
       // The fragment changes how it draws once. It used to do so until SwiftUI stopped it.
       #expect(counter.layoutCount < 60)
+    }
+  }
+
+  extension TextSelectionUpdateTests {
+    /// Which renderer applies shows in what is selectable: the app's makes the text too small for its last line.
+    @Test func aShortTextAfterATooLargeOneDrawsLikeAnyOther() async throws {
+      let content = Content()
+      content.markdown = lines(600)
+      let host = try await SelectionHost {
+        ScrollView {
+          InlineText(content: content).textRenderer(HeightLimitingRenderer(height: 50))
+        }
+      }
+
+      content.markdown = lines(8)
+      try await host.settle()
+      try host.selectAll()
+      #expect(try host.selectedText?.contains("line 7") == true)
+    }
+
+    /// SwiftUI rounds a text's width up to whole pixels, so only some texts keep their size at another scale.
+    @Test(arguments: ["line", "a line", "one line", "every line"])
+    func theSizeLimitFollowsTheDisplayScale(prefix: String) async throws {
+      let content = Content()
+      content.markdown = (0..<300).map { "\(prefix) \($0)" }.joined(separator: "  \n")
+      content.displayScale = 1
+      let host = try await SelectionHost {
+        ScrollView {
+          InlineText(content: content).textRenderer(HeightLimitingRenderer(height: 1000))
+        }
+      }
+      try host.selectAll()
+      #expect(try host.selectedText?.contains("line 299") == true)
+
+      content.displayScale = 2
+      try await host.settle()
+      try host.selectAll()
+      #expect(try host.selectedText?.contains("line 299") == false)
+    }
+
+    private func lines(_ count: Int) -> String {
+      (0..<count).map { "line \($0)" }.joined(separator: "  \n")
     }
   }
 
@@ -99,6 +155,7 @@
     var body: some View {
       Textual.InlineText(markdown: content.markdown)
         .truncationMode(content.truncationMode)
+        .environment(\.displayScale, content.displayScale)
     }
   }
 

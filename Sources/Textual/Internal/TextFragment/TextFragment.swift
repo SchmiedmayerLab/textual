@@ -59,9 +59,7 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
       .customAttribute(TextFragmentAttribute())
 
     text
-      .modifier(
-        TextLayoutPublishing(text: text, isBlank: content.characters.allSatisfy(\.isWhitespace))
-      )
+      .modifier(TextLayoutPublishing(text: text))
       .onGeometryChange(for: CGSize?.self, of: \.textContainerSize) { size in
         guard let size else { return }
         builderCache.builder(for: content, environment: textEnvironment)
@@ -102,12 +100,11 @@ private struct TextLayoutPublishing: ViewModifier {
   #endif
 
   let text: Text
-  let isBlank: Bool
 
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_TEXT_SELECTION
       if let box {
-        content.modifier(TextLayoutPublisher(text: text, isBlank: isBlank, box: box))
+        content.modifier(TextLayoutPublisher(text: text, box: box))
       } else {
         content
       }

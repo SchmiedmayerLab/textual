@@ -56,7 +56,6 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
 
   var body: some View {
     let text = builderCache.builder(for: content, environment: textEnvironment).text
-      .customAttribute(TextFragmentAttribute())
 
     text
       .modifier(TextLayoutPublishing(text: text))

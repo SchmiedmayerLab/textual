@@ -25,6 +25,10 @@
   /// Only the main thread touches a box. It is `Sendable` because preference values have to be.
   final class TextLayoutBox: @unchecked Sendable, Equatable {
     private var layout: Text.Layout?
+
+    /// Whether the fragment has been laid out. A fragment that was just added has not.
+    var isMeasured: Bool { layout != nil }
+
     private var origins: [TextSelectionContainerID: CGPoint] = [:]
 
     /// The selection models that read this box.
@@ -107,20 +111,30 @@
     @Environment(\.displayScale) private var displayScale
     @Environment(\.textSelectionContainers) private var containers
     @State private var size = CGSize.zero
+    /// Stays set once it is: an app's renderer that applies instead of `TextDrawing` can make the text smaller,
+    /// and the fragment would switch back and forth.
+    @State private var isTooLargeToRender = false
 
     let text: Text
+    let isBlank: Bool
     let box: TextLayoutBox
 
     func body(content: Content) -> some View {
       Group {
-        if max(size.width, size.height) * displayScale > Self.maximumRenderedLength {
+        if isTooLargeToRender {
           content
         } else {
           content.textRenderer(TextDrawing())
         }
       }
       .background(alignment: .topLeading) {
-        TextLayoutReader(text: text, size: size, box: box)
+        // The copy draws nothing, but a renderer that the app set around the text could give it another size.
+        if isTooLargeToRender {
+          TextLayoutReader(text: text, isBlank: isBlank, size: size, box: box)
+        } else {
+          TextLayoutReader(text: text, isBlank: isBlank, size: size, box: box)
+            .textRenderer(TextDrawing())
+        }
       }
       .onGeometryChange(
         for: Geometry.self,
@@ -132,6 +146,9 @@
         }
       ) { geometry in
         size = geometry.size
+        if max(size.width, size.height) * displayScale > Self.maximumRenderedLength {
+          isTooLargeToRender = true
+        }
         let origins = geometry.origins.map { $0.pixelAligned(displayScale: displayScale) }
         box.setOrigins(Dictionary(zip(containers, origins), uniquingKeysWith: { $1 }))
       }
@@ -160,24 +177,34 @@
 
   /// Lays out a hidden copy of a text behind it, once for every change that can move its lines.
   private struct TextLayoutReader: View {
-    /// What a layout depends on. Other settings, such as the line spacing, also change the text's size.
+    /// What a layout depends on. Settings that also change the text's size, such as the line spacing, are not
+    /// listed.
     private struct Input: Equatable {
       let text: Text
       let size: CGSize
       let environment: TextEnvironmentValues
       let alignment: TextAlignment
       let layoutDirection: LayoutDirection
+      let lineLimit: Int?
+      let truncationMode: Text.TruncationMode
+      let allowsTightening: Bool
+      let minimumScaleFactor: CGFloat
       let displayScale: CGFloat
     }
 
     @Environment(\.textEnvironment) private var environment
     @Environment(\.multilineTextAlignment) private var alignment
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.lineLimit) private var lineLimit
+    @Environment(\.truncationMode) private var truncationMode
+    @Environment(\.allowsTightening) private var allowsTightening
+    @Environment(\.minimumScaleFactor) private var minimumScaleFactor
     @Environment(\.displayScale) private var displayScale
 
     @State private var readInput: Input?
 
     let text: Text
+    let isBlank: Bool
     let size: CGSize
     let box: TextLayoutBox
 
@@ -188,10 +215,15 @@
         environment: environment,
         alignment: alignment,
         layoutDirection: layoutDirection,
+        lineLimit: lineLimit,
+        truncationMode: truncationMode,
+        allowsTightening: allowsTightening,
+        minimumScaleFactor: minimumScaleFactor,
         displayScale: displayScale
       )
-      // Lazy containers measure their content in passes that have no width yet, whose layouts have no lines.
-      if input != readInput, size.width > 0 {
+      // Lazy containers measure their content in passes that have no width yet, whose layouts have no lines. Only
+      // blank text never gets a width.
+      if input != readInput, size.width > 0 || isBlank {
         text
           .hidden()
           .accessibilityHidden(true)

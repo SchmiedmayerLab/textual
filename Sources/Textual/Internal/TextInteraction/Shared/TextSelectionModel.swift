@@ -91,6 +91,18 @@
       for box in layoutBoxes {
         box.addObserver(self)
       }
+      updateLayoutCollection()
+    }
+
+    private func updateLayoutCollection() {
+      guard let container else {
+        return
+      }
+      // A fragment that was just added is measured a moment later. Without it, the collection would have a
+      // fragment less until then, and the selection would not survive that.
+      guard selectedRange == nil || layoutBoxes.allSatisfy(\.isMeasured) else {
+        return
+      }
       setLayoutCollection(LiveTextLayoutCollection(boxes: layoutBoxes, container: container))
     }
 
@@ -124,11 +136,7 @@
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           model.value.isLayoutBoxUpdateScheduled = false
-          if let container = model.value.container {
-            model.value.setLayoutCollection(
-              LiveTextLayoutCollection(boxes: model.value.layoutBoxes, container: container)
-            )
-          }
+          model.value.updateLayoutCollection()
         }
       }
     }

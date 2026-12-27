@@ -24,7 +24,7 @@
   ///
   /// Only the main thread touches a box. It is `Sendable` because preference values have to be.
   final class TextLayoutBox: @unchecked Sendable, Equatable {
-    private var layout: Text.Layout?
+    private(set) var layout: Text.Layout?
 
     /// Whether the fragment has a layout or is known to need none. A fragment that was just added has not.
     private(set) var isMeasured = false
@@ -51,7 +51,8 @@
 
     /// Records that the fragment has no width, so there is nothing to lay out.
     func setHasNoWidth() {
-      guard !isMeasured else { return }
+      guard !isMeasured || layout != nil else { return }
+      layout = nil
       isMeasured = true
       notifyObservers()
     }
@@ -243,8 +244,8 @@
         minimumScaleFactor: minimumScaleFactor,
         displayScale: displayScale
       )
-      // Lazy containers measure their content in passes that have no width yet, whose layouts have no lines.
-      if input != readInput, size.width > 0 {
+      // Without a width there is nothing to lay out, and the box has dropped the layout it had.
+      if input != readInput || box.layout == nil, size.width > 0 {
         text
           .hidden()
           .accessibilityHidden(true)

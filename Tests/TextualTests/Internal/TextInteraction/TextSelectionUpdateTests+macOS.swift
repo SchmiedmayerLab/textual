@@ -45,14 +45,22 @@
       #expect(try host.selectedText == "Change")
     }
 
-    @Test func clearedTextIsNoLongerSelectable() async throws {
+    /// Losing its links gives a fragment's inner views a new identity, but not the box that holds its layout.
+    @Test(
+      arguments: [
+        "secret", "[secret](https://example.com)", "a [secret](https://example.com) *b*",
+      ],
+      ["", "\u{200B}"])
+    func clearedTextIsNoLongerSelectable(before: String, after: String) async throws {
       let content = Content()
-      content.markdown = "[secret](https://example.com)"
+      content.markdown = before
       let host = try await SelectionHost { InlineText(content: content) }
 
-      content.markdown = ""
+      content.markdown = after
       try await host.settle()
-      #expect(try !host.model.hasText)
+      let model = try host.model
+      let text = model.text(in: TextRange(start: model.startPosition, end: model.endPosition))
+      #expect(!text.contains("secret"))
     }
 
     @Test func linksFollowTheTruncationMode() async throws {

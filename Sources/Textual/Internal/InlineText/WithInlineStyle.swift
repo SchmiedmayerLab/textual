@@ -13,13 +13,14 @@ import SwiftUI
 // The view reads `InlineStyle` and `TextEnvironmentValues` from the environment, then produces a
 // styled copy of the attributed string by merging attributes into each matching span.
 //
-// Styling is recomputed whenever the input, style, or environment snapshot changes.
+// Styling is derived in `body` and recomputed only when the input, style, or environment snapshot
+// changes.
 
 struct WithInlineStyle<Content: View>: View {
   @Environment(\.inlineStyle) private var style
   @Environment(\.textEnvironment) private var environment
 
-  @State private var output: AttributedString?
+  @State private var cache = InlineStyleCache()
 
   private let input: AttributedString
   private let content: (AttributedString) -> Content
@@ -33,21 +34,36 @@ struct WithInlineStyle<Content: View>: View {
   }
 
   var body: some View {
-    content(output ?? AttributedString())
-      .onChange(of: Tuple(input, style, environment), initial: true) { _, newValue in
-        resolve(
-          attributedString: newValue.values.0,
-          style: newValue.values.1,
-          in: newValue.values.2
-        )
-      }
+    content(cache.output(for: input, style: style, environment: environment))
+  }
+}
+
+/// Memoizes the styled copy of an attributed string so `WithInlineStyle` can derive it directly in
+/// `body`, instead of seeding `@State` from appear events that a lazily materialized view may never
+/// receive.
+@MainActor
+final class InlineStyleCache {
+  private var key: Tuple<AttributedString, InlineStyle, TextEnvironmentValues>?
+  private var output = AttributedString()
+
+  func output(
+    for input: AttributedString,
+    style: InlineStyle,
+    environment: TextEnvironmentValues
+  ) -> AttributedString {
+    let key = Tuple(input, style, environment)
+    if key != self.key {
+      self.key = key
+      self.output = Self.resolve(attributedString: input, style: style, in: environment)
+    }
+    return output
   }
 
-  private func resolve(
+  private static func resolve(
     attributedString: AttributedString,
     style: InlineStyle,
     in environment: TextEnvironmentValues
-  ) {
+  ) -> AttributedString {
     var output = attributedString
 
     for run in attributedString.runs {
@@ -78,6 +94,6 @@ struct WithInlineStyle<Content: View>: View {
       output[run.range].mergeAttributes(attributes, mergePolicy: .keepNew)
     }
 
-    self.output = output
+    return output
   }
 }

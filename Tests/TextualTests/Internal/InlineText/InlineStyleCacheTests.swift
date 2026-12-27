@@ -1,3 +1,4 @@
+import ConcurrencyExtras
 import SwiftUI
 import Testing
 
@@ -23,10 +24,15 @@ struct InlineStyleCacheTests {
 
   @Test func reusesTheOutputForTheSameInputs() {
     let cache = InlineStyleCache()
-    let style = InlineStyle().code(.fontScale(0.8))
-    let first = cache.output(for: code, style: style, environment: TextEnvironmentValues())
-    let second = cache.output(for: code, style: style, environment: TextEnvironmentValues())
-    #expect(first == second)
+    let counter = CountingProperty()
+    let style = InlineStyle().code(counter)
+
+    _ = cache.output(for: code, style: style, environment: TextEnvironmentValues())
+    _ = cache.output(for: code, style: style, environment: TextEnvironmentValues())
+    #expect(counter.applyCount.value == 1)
+
+    _ = cache.output(for: code + code, style: style, environment: TextEnvironmentValues())
+    #expect(counter.applyCount.value == 2)
   }
 
   @Test func restylesWhenTheStyleChanges() {
@@ -42,5 +48,22 @@ struct InlineStyleCacheTests {
       environment: TextEnvironmentValues()
     )
     #expect(small != large)
+  }
+}
+
+/// Counts how often a style applies it, without changing any attributes.
+private struct CountingProperty: TextProperty {
+  let applyCount = LockIsolated(0)
+
+  func apply(in attributes: inout AttributeContainer, environment: TextEnvironmentValues) {
+    applyCount.withValue { $0 += 1 }
+  }
+
+  static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.applyCount === rhs.applyCount
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine(ObjectIdentifier(applyCount))
   }
 }

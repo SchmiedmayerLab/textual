@@ -18,7 +18,7 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
   /// Replaces `:shortcode:` sequences using the provided custom emoji definitions.
   public static func emoji(_ emoji: Set<Emoji>) -> Self {
     guard !emoji.isEmpty else {
-      return Self(cacheKey: "emoji", patterns: [], replace: { _, _ in nil })
+      return Self(cacheKey: emoji, patterns: [], replace: { _, _ in nil })
     }
 
     let emojiMap = Dictionary(
@@ -27,7 +27,7 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
       }
     )
 
-    return Self(cacheKey: "emoji:" + emoji.map(\.shortcode).sorted().joined(separator: ","), patterns: [.emoji]) { token, attributes in
+    return Self(cacheKey: emoji, patterns: [.emoji]) { token, attributes in
       guard let shortcode = token.capturedContent, let emoji = emojiMap[shortcode] else {
         return nil
       }

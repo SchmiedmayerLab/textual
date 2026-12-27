@@ -39,5 +39,25 @@
 
       assertSnapshot(of: view, as: .textLayoutCollection())
     }
+
+    @Test func nestedSelectionContainerFragmentIsPlacedInTheOuterOne() {
+      // The paragraph's `InlineText` is a selection container of its own; the outer collection still places
+      // "Inner" where it is in the outer container, 40 points in from "Outer".
+      let view = StructuredText(markdown: "Outer")
+        .textual.paragraphStyle(NestedInlineTextParagraphStyle())
+        .padding(.horizontal)
+
+      assertSnapshot(of: view, as: .textLayoutCollection())
+    }
+  }
+
+  private struct NestedInlineTextParagraphStyle: StructuredText.ParagraphStyle {
+    func makeBody(configuration: Configuration) -> some View {
+      VStack(alignment: .leading) {
+        configuration.label
+        InlineText(markdown: "Inner")
+          .padding(.leading, 40)
+      }
+    }
   }
 #endif

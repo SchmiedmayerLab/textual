@@ -11,10 +11,11 @@
       let json: Snapshotting<CodableTextLayoutCollection, String> = .json
       return json.asyncPullback { (view: Value) -> Async<CodableTextLayoutCollection> in
         // Capture layout from view
-        var capturedLayoutCollection: (any TextLayoutCollection)?
-        let viewWithCapture = view.overlayTextLayoutCollection(size: config.size ?? .zero) {
-          layoutCollection in
-          capturedLayoutCollection = layoutCollection
+        var makeCollection: (() -> any TextLayoutCollection)?
+        // Fragments publish their layouts only where text selection is enabled.
+        let viewWithCapture = view.textual.textSelection(.enabled).overlayTextLayoutCollection {
+          makeLayoutCollection in
+          makeCollection = makeLayoutCollection
           return Color.clear
         }
 
@@ -23,10 +24,10 @@
         let asyncImage = imageStrategy.snapshot(AnyView(viewWithCapture))
 
         return asyncImage.map { _ in
-          guard let capturedLayoutCollection else {
+          guard let makeCollection else {
             preconditionFailure("Failed to capture layout data")
           }
-          return CodableTextLayoutCollection(capturedLayoutCollection)
+          return CodableTextLayoutCollection(makeCollection())
         }
       }
     }

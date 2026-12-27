@@ -148,6 +148,9 @@ extension TextualNamespace where Base: View {
   }
 
   /// Enables or disables text selection for ``InlineText`` and ``StructuredText``.
+  ///
+  /// While selection is enabled, the text draws through Textual's own text renderer, so a renderer set
+  /// around it with `textRenderer(_:)` doesn't apply.
   @available(tvOS, unavailable)
   @available(watchOS, unavailable)
   @inlinable

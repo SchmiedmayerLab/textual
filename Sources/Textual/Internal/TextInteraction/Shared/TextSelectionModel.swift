@@ -1,4 +1,5 @@
 #if TEXTUAL_ENABLE_TEXT_SELECTION
+  import ConcurrencyExtras
   import SwiftUI
 
   // MARK: - Overview
@@ -34,8 +35,21 @@
     @ObservationIgnored
     private var layoutCollection: any TextLayoutCollection
 
+    /// Changes with `layoutCollection`, which itself is not observed: only the views that draw a selection have
+    /// to follow it.
+    private var layoutVersion = 0
+
     @ObservationIgnored
     private weak var coordinator: TextSelectionCoordinator?
+
+    @ObservationIgnored
+    private var layoutBoxes: [TextLayoutBox] = []
+
+    @ObservationIgnored
+    private var container: TextSelectionContainerID?
+
+    @ObservationIgnored
+    private var isLayoutBoxUpdateScheduled = false
 
     init(
       layoutCollection: any TextLayoutCollection = EmptyTextLayoutCollection(),
@@ -52,6 +66,7 @@
 
       let oldLayoutCollection = self.layoutCollection
       self.layoutCollection = layoutCollection
+      layoutVersion += 1
 
       guard
         let selectedRange,
@@ -67,6 +82,30 @@
       )
     }
 
+    func setLayoutBoxes(_ layoutBoxes: [TextLayoutBox], in container: TextSelectionContainerID) {
+      guard layoutBoxes != self.layoutBoxes || container != self.container else {
+        return
+      }
+      self.layoutBoxes = layoutBoxes
+      self.container = container
+      for box in layoutBoxes {
+        box.addObserver(self)
+      }
+      updateLayoutCollection()
+    }
+
+    private func updateLayoutCollection() {
+      guard let container else {
+        return
+      }
+      // A fragment that was just added is measured a moment later. Without it, the collection would have a
+      // fragment less until then, and the selection would not survive that.
+      guard selectedRange == nil || layoutBoxes.allSatisfy(\.isMeasured) else {
+        return
+      }
+      setLayoutCollection(LiveTextLayoutCollection(boxes: layoutBoxes, container: container))
+    }
+
     func setCoordinator(_ coordinator: TextSelectionCoordinator?) {
       if self.coordinator === coordinator {
         return
@@ -80,8 +119,26 @@
       layoutCollection.url(for: point)
     }
 
-    func layoutIndex(of layout: Text.Layout) -> Int? {
-      layoutCollection.index(of: layout)
+    func layoutIndex(of box: TextLayoutBox) -> Int? {
+      layoutCollection.index(of: box)
+    }
+  }
+
+  extension TextSelectionModel: TextLayoutBoxObserver {
+    @MainActor
+    func layoutBoxDidChange() {
+      // Several fragments usually change in the same pass; rebuild once for all of them.
+      guard !isLayoutBoxUpdateScheduled else {
+        return
+      }
+      isLayoutBoxUpdateScheduled = true
+      let model = UncheckedSendable(self)
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          model.value.isLayoutBoxUpdateScheduled = false
+          model.value.updateLayoutCollection()
+        }
+      }
     }
   }
 
@@ -126,8 +183,15 @@
       layoutCollection.selectionRects(for: range)
     }
 
-    func selectionRects(for range: TextRange, layout: Text.Layout) -> [TextSelectionRect] {
-      layoutCollection.selectionRects(for: range, layout: layout)
+    /// The rectangles of the current selection in one fragment, relative to the fragment.
+    ///
+    /// A view that calls this in its body follows both the selection and the layouts it is drawn on.
+    func selectionRects(in box: TextLayoutBox) -> [TextSelectionRect] {
+      guard let selectedRange else {
+        return []
+      }
+      _ = layoutVersion
+      return layoutCollection.selectionRects(for: selectedRange, in: box)
     }
 
     func closestPosition(to point: CGPoint) -> TextPosition? {

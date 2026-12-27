@@ -70,7 +70,7 @@ public struct Overflow<Content: View>: View {
               contentHeight = $0
             }
             // Make text selection local in scrollable regions
-            .modifier(TextSelectionInteraction())
+            .modifier(TextSelectionInteraction(isolated: true))
             .transformPreference(Text.LayoutKey.self) { value in
               value = []
             }

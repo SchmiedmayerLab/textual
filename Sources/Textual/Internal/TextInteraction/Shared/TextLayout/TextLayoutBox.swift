@@ -135,7 +135,11 @@
         if oversizedText != nil {
           content
         } else {
-          content.textRenderer(TextDrawing())
+          content
+            .textRenderer(TextDrawing())
+            // SwiftUI runs a renderer again whenever the text's position changes. In a lazy stack that follows a
+            // growing row, that is every text on screen, for every change.
+            .geometryGroup()
         }
       }
       .background(alignment: .topLeading) {

@@ -96,9 +96,12 @@ extension Text {
       return text
     }
 
+    // The attribute is part of the cached text: SwiftUI takes a `Text` with a modifier applied anew for a changed
+    // one, and draws it again.
     self = textValues.reduce(Text(verbatim: "")) { partialResult, text in
       partialResult + text
     }
+    .customAttribute(TextFragmentAttribute())
   }
 
   private init(placeholderSize size: CGSize) {
